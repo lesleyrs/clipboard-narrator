@@ -8,14 +8,16 @@ var voices: Array
 var current_mode: MODE = MODE.INTERRUPT
 var stylebox_flat: StyleBoxFlat = StyleBoxFlat.new()
 var window_focus: bool = false
-var last_copy: String = DisplayServer.clipboard_get()
+var url_filter := preload("res://url_filter.gd").new()
+var has_clipboard := DisplayServer.has_feature(DisplayServer.FEATURE_CLIPBOARD)
+var last_copy: String = DisplayServer.clipboard_get() if has_clipboard else ""
 var history: Array[String] = [filter_nl(), "empty", "empty", "empty", "empty", "empty", "empty", "empty", "empty", "empty"]
 var last_lines: int = 0
 var last_chars: int = 0
 var total_lines: int = 0
 var total_chars: int = 0
 var save_path: String = "user://save.json"
-var save_data: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(save_path))
+var saved_json := ""
 var key_array: Array[int] = [KEY_1, KEY_2, KEY_3, KEY_4, KEY_5, KEY_6, KEY_7, KEY_8, KEY_9, KEY_0]
 
 # Linux primary clipboard could be used for convenience
@@ -90,33 +92,12 @@ func _ready():
 	notification(NOTIFICATION_WM_WINDOW_FOCUS_IN)
 		
 func _unhandled_input(event):
-	if event is InputEventKey and event.is_pressed() and key_array.has(event.keycode):
-		if !OS.has_feature("web"):
-			if $Tree.get_selected():
-				$Log.text += "utterance %d interrupt\n" % [id]
-				if event.keycode == KEY_0:
-					DisplayServer.tts_speak(history[9], $Tree.get_selected().get_metadata(0), $HSliderVolume.value, $HSliderPitch.value, $HSliderRate.value, id, true)
-					ut_map[id] = history[9]
-				else:
-					DisplayServer.tts_speak(history[int(OS.get_keycode_string(event.keycode)) - 1], $Tree.get_selected().get_metadata(0), $HSliderVolume.value, $HSliderPitch.value, $HSliderRate.value, id, true)
-					ut_map[id] = history[int(OS.get_keycode_string(event.keycode)) - 1]
-				id += 1
-			else:
-				if DisplayServer.window_get_flag(DisplayServer.WINDOW_FLAG_ALWAYS_ON_TOP):
-					$ButtonOnTop.emit_signal("pressed")
-				OS.alert("Select voice.")
+	if event is InputEventKey and event.is_pressed():
+		if key_array.has(event.keycode):
+			speak_text(history[key_array.find(event.keycode)], true)
+		elif event.keycode == KEY_K and not event.echo and not event.is_command_or_control_pressed() and not event.alt_pressed:
+			$SkipURLs.button_pressed = not $SkipURLs.button_pressed
 
-		if OS.has_feature("web"):
-			var voice: Array = DisplayServer.tts_get_voices_for_language("en")
-			if !voice.is_empty():
-				if event.keycode == KEY_0:
-					DisplayServer.tts_speak(history[9], voice[0], $HSliderVolume.value, $HSliderPitch.value, $HSliderRate.value, id, true)
-					ut_map[id] = history[9]
-				else:
-					DisplayServer.tts_speak(history[int(OS.get_keycode_string(event.keycode)) - 1], voice[0], $HSliderVolume.value, $HSliderPitch.value, $HSliderRate.value, id, true)
-					ut_map[id] = history[int(OS.get_keycode_string(event.keycode)) - 1]
-				id += 1
-		
 	if Input.is_action_just_pressed("tts_shift_tab") and !$Utterance.has_focus():
 		match current_mode:
 			0:
@@ -225,6 +206,7 @@ func get_savedata() -> Dictionary:
 		"tts rate": $HSliderRate.value,
 		"tts pitch": $HSliderPitch.value,
 		"tts volume": $HSliderVolume.value,
+		"skip urls": $SkipURLs.button_pressed,
 		"filter name": $LineEditFilterName.text,
 		"filter language": $LineEditFilterLang.text,
 		"background color": $ColorPickerButton.color.to_html(false),
@@ -239,30 +221,37 @@ func save_files() -> void:
 	var save: FileAccess = FileAccess.open(save_path, FileAccess.WRITE)
 	if FileAccess.get_open_error() == OK:
 		save.store_string(json_data)
+		saved_json = json_data
+
+func _on_skip_urls_toggled(_enabled: bool) -> void:
+	save_files()
 
 func load_files() -> void:
-	if FileAccess.file_exists(save_path):
-		var save: FileAccess = FileAccess.open(save_path, FileAccess.READ)
-		if FileAccess.get_open_error() == OK:
-			var json_data: String = save.get_as_text()
-			var data: Dictionary = JSON.parse_string(json_data)
-			var dict: Dictionary = get_savedata()
-		
-			data.merge(dict)
-			
-			total_chars = data["total characters"]
-			total_lines = data["total lines"]
-			current_mode = data["current mode"]
-			$HSliderRate.value = data["tts rate"]
-			$HSliderPitch.value = data["tts pitch"]
-			$HSliderVolume.value = data["tts volume"]
-			$LineEditFilterName.text = data["filter name"]
-			$LineEditFilterLang.text = data["filter language"]
-			$ColorPickerButton.color = data["background color"]
-			$OptionButton.selected = data["resolution"]
-			$ButtonOnTop.button_pressed = data["always on top"]
-			$ButtonFullscreen.button_pressed = data["fullscreen"]
-		
+	if not FileAccess.file_exists(save_path):
+		return
+	var contents := FileAccess.get_file_as_string(save_path)
+	if contents == saved_json:
+		return
+	var parser := JSON.new()
+	if parser.parse(contents) != OK or not parser.data is Dictionary:
+		return
+	saved_json = contents
+	var data: Dictionary = parser.data
+	data.merge(get_savedata())
+	total_chars = data["total characters"]
+	total_lines = data["total lines"]
+	current_mode = int(data["current mode"]) as MODE
+	$HSliderRate.value = data["tts rate"]
+	$HSliderPitch.value = data["tts pitch"]
+	$HSliderVolume.value = data["tts volume"]
+	$SkipURLs.set_pressed_no_signal(data["skip urls"])
+	$LineEditFilterName.text = data["filter name"]
+	$LineEditFilterLang.text = data["filter language"]
+	$ColorPickerButton.color = data["background color"]
+	$OptionButton.selected = data["resolution"]
+	$ButtonOnTop.button_pressed = data["always on top"]
+	$ButtonFullscreen.button_pressed = data["fullscreen"]
+
 func resize_label() -> void:
 	$RichTextLabel.size.y = $RichTextLabel.get_line_count() * 27
 	if $RichTextLabel.size.y >= 616:
@@ -275,9 +264,9 @@ func format_suffix() -> void:
 	var format_lines: String
 	var chars_copied: String = " chars "
 	var lines_copied: String = " lines "
-	if DisplayServer.clipboard_get().length() == 1:
+	if last_copy.length() == 1:
 		chars_copied = " char "
-	if DisplayServer.clipboard_get().count("\n") == 0 and !DisplayServer.clipboard_get().is_empty():
+	if last_copy.count("\n") == 0 and !last_copy.is_empty():
 		lines_copied = " line "
 	if $RichTextLabel.get_total_character_count() != 0:
 		if total_chars != INT_MAX:
@@ -326,11 +315,11 @@ func format_suffix() -> void:
 		else:
 			$LinesLabel.text = "[center]" + str($RichTextLabel.get_line_count()) + format_lines + "[/center]"
 	else:
-		$CharsLabel.text = "[center]" + str(DisplayServer.clipboard_get().length()) + format_chars + "[/center]"
-		if !DisplayServer.clipboard_get().is_empty():
-			$LinesLabel.text = "[center]" + str(DisplayServer.clipboard_get().count("\n") + 1) + format_lines + "[/center]"
+		$CharsLabel.text = "[center]" + str(last_copy.length()) + format_chars + "[/center]"
+		if !last_copy.is_empty():
+			$LinesLabel.text = "[center]" + str(last_copy.count("\n") + 1) + format_lines + "[/center]"
 		else:
-			$LinesLabel.text = "[center]" + str(DisplayServer.clipboard_get().count("\n")) + format_lines + "[/center]"
+			$LinesLabel.text = "[center]" + str(last_copy.count("\n")) + format_lines + "[/center]"
 
 func filter_nl() -> String:
 	var string: PackedStringArray = last_copy.replace("\r", "").split("\n\n")
@@ -350,13 +339,14 @@ func refresh() -> void:
 	# changing fullscreen/always on top during runtime went out of sync so it's left out
 	
 func _process(_delta):
-	if JSON.parse_string(FileAccess.get_file_as_string(save_path)) != save_data:
-		load_files()
+	var previous_json := saved_json
+	var previous_mode := current_mode
+	load_files()
+	if saved_json != previous_json:
 		refresh()
-		if current_mode != save_data["current mode"]:
+		if current_mode != previous_mode:
 			set_mode(true)
-		save_data = JSON.parse_string(FileAccess.get_file_as_string(save_path))
-		
+
 	if $RichTextLabel.get_line_count() != last_lines:
 		last_lines = $RichTextLabel.get_line_count()
 		resize_label()
@@ -365,39 +355,10 @@ func _process(_delta):
 		last_chars = $RichTextLabel.get_total_character_count()
 		format_suffix()
 
-	if DisplayServer.clipboard_has() and DisplayServer.clipboard_get() != last_copy:
-		last_copy = DisplayServer.clipboard_get()
-		match current_mode:
-			0:
-				if DisplayServer.clipboard_get().count(" ") > 1 or $Utterance.has_focus():
-					history.push_front(filter_nl())
-					$ButtonIntSpeak.emit_signal("pressed")
-				else:
-					if history[0].count(" ") > 1 or $Utterance.has_focus():
-						history.push_front(filter_nl())
-					else:
-						history[0] = filter_nl()
-					$ButtonStop.emit_signal("pressed")
-			1:
-				if DisplayServer.clipboard_get().count(" ") > 1 or $Utterance.has_focus():
-					history.push_front(filter_nl())
-					$ButtonToggle.emit_signal("pressed")
-				else:
-					if history[0].count(" ") > 1 or $Utterance.has_focus():
-						history.push_front(filter_nl())
-					else:
-						history[0] = filter_nl()
-					pause_resume()
-			2:
-				if !$Utterance.has_focus():
-					$Utterance.grab_focus.call_deferred()
-				if history[0].count(" ") > 1 or $Utterance.has_focus():
-					history.push_front(filter_nl())
-				else:
-					history[0] = filter_nl()
-				
-		if history.size() > 10:
-			history.pop_back()
+	if has_clipboard and DisplayServer.clipboard_has():
+		var copied := DisplayServer.clipboard_get()
+		if copied != last_copy:
+			accept_copy(copied)
 
 	if DisplayServer.tts_is_speaking():
 		$Label.text = "Speaking..."
@@ -442,69 +403,74 @@ func pause_resume() -> void:
 	else:
 		DisplayServer.tts_resume()
 
-func _on_button_toggle_pressed():
-	if !window_focus and DisplayServer.tts_is_speaking() or !window_focus and !DisplayServer.tts_is_paused() \
-	or window_focus and !DisplayServer.tts_is_speaking() and !DisplayServer.tts_is_paused(): # yea this logic took me a while lol
-		if !OS.has_feature("web"):
-			if $Tree.get_selected():
-				$Log.text += "utterance %d queried\n" % [id]
-				match current_mode:
-					0, 1:
-						ut_map[id] = history[0]
-						DisplayServer.tts_speak(history[0], $Tree.get_selected().get_metadata(0), $HSliderVolume.value, $HSliderPitch.value, $HSliderRate.value, id, false)
-					2:
-						ut_map[id] = $Utterance.text
-						DisplayServer.tts_speak($Utterance.text, $Tree.get_selected().get_metadata(0), $HSliderVolume.value, $HSliderPitch.value, $HSliderRate.value, id, false)
-				id += 1
-			else:
-				if DisplayServer.window_get_flag(DisplayServer.WINDOW_FLAG_ALWAYS_ON_TOP):
-					$ButtonOnTop.emit_signal("pressed")
-				OS.alert("Select voice.")
-
-		if OS.has_feature("web"):
-			var voice: Array = DisplayServer.tts_get_voices_for_language("en")
-			if !voice.is_empty():
-				$Log.text += "utterance %d queried\n" % [id]
-				match current_mode:
-					0, 1:
-						ut_map[id] = history[0]
-						DisplayServer.tts_speak(history[0], voice[0], $HSliderVolume.value, $HSliderPitch.value, $HSliderRate.value, id, false)
-					2:
-						ut_map[id] = $Utterance.text
-						DisplayServer.tts_speak($Utterance.text, voice[0], $HSliderVolume.value, $HSliderPitch.value, $HSliderRate.value, id, false)
-				id += 1
+func accept_copy(copied: String) -> void:
+	last_copy = copied
+	var entry := filter_nl()
+	var spoken := speech_text(entry)
+	# An address alone should not interrupt or pause a reading in progress.
+	if spoken.is_empty() and not entry.is_empty():
+		return
+	var read_aloud: bool = copied.count(" ") > 1 or $Utterance.has_focus() or spoken != entry
+	if read_aloud or history[0].count(" ") > 1:
+		history.push_front(entry)
+		if history.size() > 10:
+			history.pop_back()
 	else:
+		history[0] = entry
+	match current_mode:
+		MODE.INTERRUPT:
+			if read_aloud:
+				speak_prepared(spoken, true)
+			else:
+				_on_button_stop_pressed()
+		MODE.QUEUE:
+			if read_aloud:
+				speak_prepared(spoken, false)
+			else:
+				pause_resume()
+		MODE.MANUAL:
+			if not $Utterance.has_focus():
+				$Utterance.grab_focus.call_deferred()
+
+func speech_text(source: String) -> String:
+	return url_filter.clean(source) if $SkipURLs.button_pressed else source
+
+func speak_text(source: String, interrupt: bool) -> void:
+	speak_prepared(speech_text(source), interrupt)
+
+func speak_prepared(spoken: String, interrupt: bool) -> void:
+	if spoken.strip_edges().is_empty():
+		return
+	var voice_id: String
+	if OS.has_feature("web"):
+		var english := DisplayServer.tts_get_voices_for_language("en")
+		if english.is_empty():
+			return
+		voice_id = english[0]
+	elif $Tree.get_selected():
+		voice_id = $Tree.get_selected().get_metadata(0)
+	else:
+		if DisplayServer.window_get_flag(DisplayServer.WINDOW_FLAG_ALWAYS_ON_TOP):
+			$ButtonOnTop.emit_signal("pressed")
+		OS.alert("Select voice.")
+		return
+	$Log.text += "utterance %d %s\n" % [id, "interrupt" if interrupt else "queried"]
+	# Highlight offsets must refer to exactly what the voice receives.
+	ut_map[id] = spoken
+	send_to_voice(spoken, voice_id, interrupt)
+	id += 1
+
+func send_to_voice(spoken: String, voice_id: String, interrupt: bool) -> void:
+	DisplayServer.tts_speak(spoken, voice_id, $HSliderVolume.value, $HSliderPitch.value, $HSliderRate.value, id, interrupt)
+
+func _on_button_toggle_pressed():
+	if (window_focus and DisplayServer.tts_is_speaking()) or DisplayServer.tts_is_paused():
 		pause_resume()
+	else:
+		speak_text($Utterance.text if current_mode == MODE.MANUAL else history[0], false)
 
 func _on_button_int_speak_pressed():
-	if !OS.has_feature("web"):
-		if $Tree.get_selected():
-			$Log.text += "utterance %d interrupt\n" % [id]
-			match current_mode:
-				0, 1:
-					ut_map[id] = history[0]
-					DisplayServer.tts_speak(history[0], $Tree.get_selected().get_metadata(0), $HSliderVolume.value, $HSliderPitch.value, $HSliderRate.value, id, true)
-				2:
-					ut_map[id] = $Utterance.text
-					DisplayServer.tts_speak($Utterance.text, $Tree.get_selected().get_metadata(0), $HSliderVolume.value, $HSliderPitch.value, $HSliderRate.value, id, true)
-			id += 1
-		else:
-			if DisplayServer.window_get_flag(DisplayServer.WINDOW_FLAG_ALWAYS_ON_TOP):
-				$ButtonOnTop.emit_signal("pressed")
-			OS.alert("Select voice.")
-
-	if OS.has_feature("web"):
-		var voice: Array = DisplayServer.tts_get_voices_for_language("en")
-		if !voice.is_empty():
-			$Log.text += "utterance %d interrupt\n" % [id]
-			match current_mode:
-				0, 1:
-					ut_map[id] = history[0]
-					DisplayServer.tts_speak(history[0], voice[0], $HSliderVolume.value, $HSliderPitch.value, $HSliderRate.value, id, true)
-				2:
-					ut_map[id] = $Utterance.text
-					DisplayServer.tts_speak($Utterance.text, voice[0], $HSliderVolume.value, $HSliderPitch.value, $HSliderRate.value, id, true)
-			id += 1
+	speak_text($Utterance.text if current_mode == MODE.MANUAL else history[0], true)
 
 func _on_h_slider_rate_value_changed(value):
 	$HSliderRate/Value.text = "%.2fx" % [value]

@@ -1,6 +1,11 @@
-[gd_scene load_steps=2 format=3 uid="uid://dgo7v2i3mbmtb"]
+[gd_scene load_steps=4 format=3 uid="uid://dgo7v2i3mbmtb"]
 
 [ext_resource type="Script" path="res://main.gd" id="1_qjk75"]
+
+[ext_resource type="FontFile" path="res://assets/Andika-Regular.ttf" id="2_andika"]
+
+[sub_resource type="Theme" id="Theme_andika"]
+default_font = ExtResource("2_andika")
 
 [node name="Main" type="Control"]
 layout_mode = 3
@@ -9,6 +14,7 @@ anchor_right = 1.0
 anchor_bottom = 1.0
 grow_horizontal = 2
 grow_vertical = 2
+theme = SubResource("Theme_andika")
 script = ExtResource("1_qjk75")
 metadata/_edit_lock_ = true
 metadata/_edit_group_ = true
@@ -38,10 +44,21 @@ theme_override_colors/font_shadow_color = Color(0, 0, 0, 1)
 theme_override_constants/shadow_outline_size = 1
 text = "Filter:"
 
+[node name="SkipURLs" type="CheckBox" parent="."]
+layout_mode = 0
+offset_left = 16.0
+offset_top = 340.0
+offset_right = 336.0
+offset_bottom = 375.0
+focus_mode = 0
+button_pressed = true
+text = "K: Skip URLs"
+tooltip_text = "Skip http://, https:// and www. addresses when speaking. Press K to toggle."
+
 [node name="Tree" type="Tree" parent="."]
 layout_mode = 0
 offset_left = 16.0
-offset_top = 352.0
+offset_top = 384.0
 offset_right = 336.0
 offset_bottom = 644.0
 focus_mode = 0
@@ -266,6 +283,7 @@ placeholder_text = "Welcome to Clipboard Narrator.
 Press Ctrl-C anywhere to start text to speech. Copy 1 word to stop.
 Tab or Shift-Tab to change modes. Shift to increase slider speed.
 Enter & Escape to focus and unfocus text editor. \"U\" to focus speech.
+K toggles Skip URLs. Copying a link alone is ignored when enabled.
 Num keys 1-0 for recent clipboards. Close application or \"O\" to save."
 wrap_mode = 1
 draw_spaces = true
@@ -328,3 +346,5 @@ scroll_active = false
 [connection signal="color_changed" from="ColorPickerButton" to="." method="_on_color_picker_button_color_changed"]
 [connection signal="focus_entered" from="RichTextLabel" to="." method="_on_rich_text_label_focus_entered"]
 [connection signal="focus_exited" from="RichTextLabel" to="." method="_on_rich_text_label_focus_exited"]
+
+[connection signal="toggled" from="SkipURLs" to="." method="_on_skip_urls_toggled"]
