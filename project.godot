@@ -28,10 +28,6 @@ general/text_to_speech=true
 window/energy_saving/keep_screen_on=false
 window/stretch/mode="canvas_items"
 
-[gui]
-
-theme/custom_font="res://assets/Andika-Regular.ttf"
-
 [input]
 
 tts_space={

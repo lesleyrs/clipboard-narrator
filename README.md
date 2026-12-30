@@ -1,4 +1,15 @@
-# Clipboard Narrator
+# Clipboard Narrator with Skip URLs
+
+This unofficial modification of [Clipboard Narrator](https://github.com/lesleyrs/clipboard-narrator) uses Godot 4.8. Open project.godot in Godot and press F5 to run the source. To make a Windows x64 build, install the matching export templates and use the included Windows Desktop preset.
+
+Skip URLs defaults to on. Click the checkbox above the voice list or press **K** outside text fields. The setting saves immediately. Press **R** to replay with the changed setting. Previously queued text keeps its original setting.
+
+The same filter runs for clipboard speech, manual input and history replay. It skips HTTP, HTTPS and www. addresses including query strings, and retains the labels of ordinary Markdown links. Bare domains such as example.org remain readable. Copying only URLs while filtering is on leaves speech and history alone. The editor and OS clipboard retain their original text.
+
+Run the regression tests from the project directory with `godot --headless --script tests/test.gd`. The tests use a simulated voice and a temporary settings file.
+
+## Original project notes
+
 Turn any web page into an audiobook, works in the background on desktop!
 
 # Comparison to Microsoft Edge tts
